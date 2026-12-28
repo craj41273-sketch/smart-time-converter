@@ -95,6 +95,9 @@
     const isDark = theme === 'dark';
     toggle.setAttribute('aria-pressed', String(isDark));
     toggle.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+    // Keep Android status bar color in sync with the theme.
+    const meta = document.getElementById('metaThemeColor');
+    if (meta) meta.setAttribute('content', isDark ? '#0b1522' : '#f5f8fc');
     if (persist) {
       try { localStorage.setItem('stc-theme', theme); } catch (_) { /* ignore */ }
     }
@@ -121,6 +124,16 @@
         toggle.setAttribute('aria-expanded', 'false');
         toggle.setAttribute('aria-label', 'Open menu');
       });
+    });
+
+    // Close menu when tapping outside (mobile).
+    document.addEventListener('click', (e) => {
+      if (!nav.classList.contains('is-open')) return;
+      if (nav.contains(e.target) || toggle.contains(e.target)) return;
+      nav.classList.remove('is-open');
+      toggle.classList.remove('is-open');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-label', 'Open menu');
     });
   }
 

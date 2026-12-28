@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Smart Time Converter - Convert 24-hour time to 12-hour AM/PM, 12-hour to 24-hour, and calculate time differences instantly. Free, fast, and private.">
+  <meta name="theme-color" content="#f5f8fc" id="metaThemeColor">
+  <meta name="color-scheme" content="light dark">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>Smart Time Converter – 12-Hour & 24-Hour Time Calculator</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -111,13 +115,13 @@
               <div class="form-row">
                 <div class="field">
                   <label class="field-label" for="h24Hour">Hour</label>
-                  <input class="field-input" type="number" id="h24Hour" min="0" max="23" placeholder="00" inputmode="numeric" autocomplete="off">
+                  <input class="field-input" type="number" id="h24Hour" min="0" max="23" placeholder="00" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   <span class="field-hint">00 – 23</span>
                 </div>
                 <div class="field-sep" aria-hidden="true">:</div>
                 <div class="field">
                   <label class="field-label" for="h24Minute">Minute</label>
-                  <input class="field-input" type="number" id="h24Minute" min="0" max="59" placeholder="00" inputmode="numeric" autocomplete="off">
+                  <input class="field-input" type="number" id="h24Minute" min="0" max="59" placeholder="00" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   <span class="field-hint">00 – 59</span>
                 </div>
               </div>
@@ -169,13 +173,13 @@
               <div class="form-row form-row-3">
                 <div class="field">
                   <label class="field-label" for="h12Hour">Hour</label>
-                  <input class="field-input" type="number" id="h12Hour" min="1" max="12" placeholder="12" inputmode="numeric" autocomplete="off">
+                  <input class="field-input" type="number" id="h12Hour" min="1" max="12" placeholder="12" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   <span class="field-hint">01 – 12</span>
                 </div>
                 <div class="field-sep" aria-hidden="true">:</div>
                 <div class="field">
                   <label class="field-label" for="h12Minute">Minute</label>
-                  <input class="field-input" type="number" id="h12Minute" min="0" max="59" placeholder="00" inputmode="numeric" autocomplete="off">
+                  <input class="field-input" type="number" id="h12Minute" min="0" max="59" placeholder="00" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   <span class="field-hint">00 – 59</span>
                 </div>
                 <div class="field field-period">
@@ -255,12 +259,12 @@
                 <div class="form-row form-row-3">
                   <div class="field">
                     <label class="field-label" for="diffStartHour">Hour</label>
-                    <input class="field-input" type="number" id="diffStartHour" min="1" max="12" placeholder="09" inputmode="numeric" autocomplete="off">
+                    <input class="field-input" type="number" id="diffStartHour" min="1" max="12" placeholder="09" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   </div>
                   <div class="field-sep" aria-hidden="true">:</div>
                   <div class="field">
                     <label class="field-label" for="diffStartMinute">Minute</label>
-                    <input class="field-input" type="number" id="diffStartMinute" min="0" max="59" placeholder="00" inputmode="numeric" autocomplete="off">
+                    <input class="field-input" type="number" id="diffStartMinute" min="0" max="59" placeholder="00" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   </div>
                   <div class="field field-period">
                     <label class="field-label" for="diffStartPeriod">Period</label>
@@ -289,12 +293,12 @@
                 <div class="form-row form-row-3">
                   <div class="field">
                     <label class="field-label" for="diffEndHour">Hour</label>
-                    <input class="field-input" type="number" id="diffEndHour" min="1" max="12" placeholder="05" inputmode="numeric" autocomplete="off">
+                    <input class="field-input" type="number" id="diffEndHour" min="1" max="12" placeholder="05" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   </div>
                   <div class="field-sep" aria-hidden="true">:</div>
                   <div class="field">
                     <label class="field-label" for="diffEndMinute">Minute</label>
-                    <input class="field-input" type="number" id="diffEndMinute" min="0" max="59" placeholder="30" inputmode="numeric" autocomplete="off">
+                    <input class="field-input" type="number" id="diffEndMinute" min="0" max="59" placeholder="30" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
                   </div>
                   <div class="field field-period">
                     <label class="field-label" for="diffEndPeriod">Period</label>
