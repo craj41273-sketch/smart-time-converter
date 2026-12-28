@@ -1,0 +1,22 @@
+{
+  "name": "Smart Time Converter",
+  "short_name": "Time Converter",
+  "description": "Convert 24-hour and 12-hour time, calculate time differences, and view a complete time reference.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#071B49",
+  "theme_color": "#071B49",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
