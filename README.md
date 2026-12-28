@@ -21,10 +21,12 @@ The app switches between five `<section>` screens in JavaScript (no page reloads
    - Visually distinct segmented **AM / PM** buttons (active AM = golden yellow, active PM = royal blue)
    - Default `06:30 PM` → `12-Hour Time` `06:30 PM`, `24-Hour Time` `18:30`
    - Convert, Copy, and Reset actions, inline validation and toast notifications
-4. **Time Difference Calculator**
-   - Start and End time selectors (hour, minute, AM/PM), default `09:30 AM` to `05:45 PM`
-   - Checkbox `End time is next day` (**unchecked** by default; default result `8 Hours 15 Minutes`, `Total Minutes` `495`, `Total Seconds` `29,700`)
-   - Calculate button showing start/end context, duration, total minutes (comma-formatted), and total seconds
+4. **Time Difference Calculator** (24-hour format **only** — no AM/PM controls or 12-hour inputs)
+   - Start and End time numeric input fields: Hour (`00–23`) and Minute (`00–59`), displayed as `HH:MM` (default `09:30` to `17:45`)
+   - Checkbox `End time is next day (Overnight)` (**unchecked** by default)
+   - Green result card: `Time Difference` `08 Hours 15 Minutes`, plus `Start Time` `09:30`, `End Time` `17:45`, `Total Minutes` `495`, `Total Seconds` `29,700`
+   - `Calculate Difference` primary button (plus instant live recalculation in the browser as you type), `Copy Result`, and `Reset`
+   - Friendly inline validation for empty inputs, out-of-range hours/minutes, invalid formats, and any `AM`/`PM` entry
 5. **Time Reference**
    - Search bar plus `All` / `AM` / `PM` filter chips
    - All 24 hourly rows (`00:00`–`23:00`) in `24-Hour`, `12-Hour`, and `AM/PM` columns (blue header, white text)
@@ -79,14 +81,15 @@ All asset paths are **relative** (no leading `/`), so the app works from any sub
    - **Branch:** `main`, folder `/ (root)`
 4. Save and wait for the Pages deployment to finish. No GitHub Actions workflow or build command is required.
 
-## Time Difference Rules
+## Time Difference Rules (24-Hour Only)
 
-- Each time is converted to minutes after midnight (`12:00 AM` = `0`, `12:00 PM` = `720`).
-- Difference = end minutes − start minutes.
-- If **`End time is next day`** is checked and the difference is `<= 0` (end earlier than, or equal to, start), `1440` minutes (24 hours) are added — so overnight spans cross midnight correctly and equal times with next day checked give 24 hours.
-- If **`End time is next day`** is unchecked and end is earlier than start, an inline validation message and error toast are shown and results are not updated with a negative value.
-- Equal times without next day = `0 Hours 0 Minutes` (`0` minutes, `0` seconds).
-- Results are never negative (`0` to `1,440` minutes, `0` to `86,400` seconds).
+- Uses 24-hour `HH:MM` times only (`00:00`–`23:59`). No AM/PM selectors, dropdowns, 12-hour fields, or AM/PM conversion.
+- `Start Minutes = (Start Hour × 60) + Start Minute`, `End Minutes = (End Hour × 60) + End Minute`, `Difference = End Minutes − Start Minutes`.
+- If **`End time is next day (Overnight)`** is checked and end is earlier than start (`Difference < 0`), `1440` is added. Equal times with overnight checked also return 24 hours (`1440` minutes).
+- If **`End time is next day (Overnight)`** is unchecked and end is earlier than start, a friendly validation message is shown and the last valid result stays on screen.
+- Equal times without overnight return zero (`00 Hours 00 Minutes`, `0` minutes, `0` seconds).
+- `Hours = Math.floor(Difference / 60)`, `Minutes = Difference % 60`, `Total Seconds = Difference × 60`.
+- Validation rejects empty fields, hours outside `00–23`, minutes outside `00–59`, non-numeric/decimal inputs, and any `AM` or `PM` text.
 
 ## Privacy & Offline Use
 

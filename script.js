@@ -416,66 +416,119 @@
     });
   }
 
-  // -------------------- Time difference --------------------
-  function readTwelveHour(prefix, label) {
-    const h = readSelectInt(`${prefix}Hour`, 1, 12, `${label} hour`);
-    if (h.error) return h;
-    const m = readSelectInt(`${prefix}Minute`, 0, 59, `${label} minute`);
-    if (m.error) return m;
-    const periodEl = $(`${prefix}Period`);
-    const period = periodEl && periodEl.value === 'PM' ? 'PM' : periodEl && periodEl.value === 'AM' ? 'AM' : null;
-    if (!period) return { error: `Please select AM or PM for ${label} time.` };
-    const h24 = to24Hour(h.value, period);
-    return {
-      h24,
-      m: m.value,
-      minutes: h24 * 60 + m.value,
-      label: `${pad2(h.value)}:${pad2(m.value)} ${period}`
-    };
+  // -------------------- Time difference (24-hour format ONLY, no AM/PM) --------------------
+  const DIFF_INPUT_IDS = ['diffStartHour', 'diffStartMinute', 'diffEndHour', 'diffEndMinute'];
+
+  function read24Part(id, min, max, label) {
+    const el = $(id);
+    const raw = el && el.value !== undefined ? String(el.value).trim() : '';
+    if (raw === '') return { error: `Please enter ${label} (cannot be left empty).` };
+    if (/am|pm/i.test(raw)) {
+      return { error: `This calculator uses 24-hour time only. Do not enter AM or PM for ${label}.` };
+    }
+    if (!/^\d+$/.test(raw)) {
+      return { error: `Please enter a whole number for ${label} (00–${pad2(max)}, numbers only).` };
+    }
+    const n = Number(raw);
+    if (n < min || n > max) {
+      const cap = label.charAt(0).toUpperCase() + label.slice(1);
+      return { error: `${cap} must be between ${pad2(min)} and ${pad2(max)}.` };
+    }
+    return { value: n, valid: true };
   }
 
-  function plural(n, word) {
-    return `${n} ${word}${n === 1 ? '' : 's'}`;
-  }
-
-  function calculateDifference() {
+  function calculateDifference(announce = false) {
     const errEl = $('errorDiff');
-    const start = readTwelveHour('diffStart', 'start');
-    if (start.error) { setInlineError(errEl, start.error); showToast(start.error, 'error'); return false; }
-    const end = readTwelveHour('diffEnd', 'end');
-    if (end.error) { setInlineError(errEl, end.error); showToast(end.error, 'error'); return false; }
+    const shR = read24Part('diffStartHour', 0, 23, 'start hour');
+    const smR = read24Part('diffStartMinute', 0, 59, 'start minute');
+    const ehR = read24Part('diffEndHour', 0, 23, 'end hour');
+    const emR = read24Part('diffEndMinute', 0, 59, 'end minute');
+
+    const results = { diffStartHour: shR, diffStartMinute: smR, diffEndHour: ehR, diffEndMinute: emR };
+    DIFF_INPUT_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.toggle('has-error', Boolean(results[id].error));
+    });
+
+    const firstErr = [shR, smR, ehR, emR].find((r) => r.error);
+    if (firstErr) {
+      setInlineError(errEl, firstErr.error);
+      if (announce) showToast(firstErr.error, 'error');
+      return false;
+    }
+
+    const startMinutes = shR.value * 60 + smR.value;
+    const endMinutes = ehR.value * 60 + emR.value;
+    let diffMinutes = endMinutes - startMinutes;
 
     const overnightEl = $('diffOvernight');
     const overnight = Boolean(overnightEl && overnightEl.checked);
-    let diffMinutes = end.minutes - start.minutes;
-    let nextDayApplied = false;
 
     if (overnight) {
-      if (diffMinutes <= 0) {
-        diffMinutes += 1440;
-        nextDayApplied = true;
-      }
+      // Overnight adds 24h when end < start, and turns equal times into 24 hours
+      if (diffMinutes <= 0) diffMinutes += 1440;
     } else if (diffMinutes < 0) {
-      const msg = 'End time is earlier than start time. Check "End time is next day" for overnight times.';
+      const msg = 'End time is earlier than start time. Check "End time is next day (Overnight)" for overnight times.';
       setInlineError(errEl, msg);
-      showToast('End time is before start time. Enable next day for overnight.', 'error');
+      $('diffEndHour').classList.add('has-error');
+      if (announce) showToast(msg, 'error');
       return false;
     }
 
     diffMinutes = Math.max(0, diffMinutes);
-    const totalSeconds = diffMinutes * 60;
     const hrs = Math.floor(diffMinutes / 60);
     const mins = diffMinutes % 60;
+    const totalSeconds = diffMinutes * 60;
 
     setInlineError(errEl, '');
-    $('diffContext').textContent = `${start.label} → ${end.label}${nextDayApplied ? ' (next day)' : ''}`;
-    $('diffMain').textContent = `${plural(hrs, 'Hour')} ${plural(mins, 'Minute')}`;
+    $('diffStartDisplay').textContent = `${pad2(shR.value)}:${pad2(smR.value)}`;
+    $('diffEndDisplay').textContent = `${pad2(ehR.value)}:${pad2(emR.value)}`;
+    $('diffMain').textContent = `${pad2(hrs)} Hours ${pad2(mins)} Minutes`;
     $('diffMinutes').textContent = formatNum(diffMinutes);
     $('diffSeconds').textContent = formatNum(totalSeconds);
     return true;
   }
 
-  if ($('btnCalcDiff')) $('btnCalcDiff').addEventListener('click', calculateDifference);
+  if ($('btnCalcDiff')) $('btnCalcDiff').addEventListener('click', () => calculateDifference(true));
+
+  // Instant recalculation in the browser as values change (no backend/API)
+  DIFF_INPUT_IDS.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', () => calculateDifference(false));
+    el.addEventListener('change', () => calculateDifference(false));
+    el.addEventListener('blur', () => {
+      const raw = String(el.value).trim();
+      if (/^\d{1,2}$/.test(raw)) el.value = pad2(Number(raw));
+    });
+  });
+  if ($('diffOvernight')) $('diffOvernight').addEventListener('change', () => calculateDifference(false));
+
+  if ($('btnCopyDiff')) {
+    $('btnCopyDiff').addEventListener('click', () => {
+      const lines = [
+        `Time Difference: ${$('diffMain').textContent}`,
+        `Start Time: ${$('diffStartDisplay').textContent}`,
+        `End Time: ${$('diffEndDisplay').textContent}`,
+        `Total Minutes: ${$('diffMinutes').textContent}`,
+        `Total Seconds: ${$('diffSeconds').textContent}`
+      ];
+      return handleCopy(lines.join('\n'), 'Result copied to clipboard');
+    });
+  }
+
+  if ($('btnResetDiff')) {
+    $('btnResetDiff').addEventListener('click', () => {
+      $('diffStartHour').value = '09';
+      $('diffStartMinute').value = '30';
+      $('diffEndHour').value = '17';
+      $('diffEndMinute').value = '45';
+      $('diffOvernight').checked = false;
+      calculateDifference(false);
+      setInlineError($('errorDiff'), '');
+      showToast('Reset to default');
+    });
+  }
 
   // -------------------- Time reference table --------------------
   const ALL_ROWS = [];
@@ -556,15 +609,13 @@
   convert24(false);
   convert12(false);
 
-  // Default difference values with overnight explicitly UNCHECKED
+  // Default 24-hour difference values (09:30 to 17:45) with overnight UNCHECKED
   $('diffStartHour').value = '09';
   $('diffStartMinute').value = '30';
-  $('diffStartPeriod').value = 'AM';
-  $('diffEndHour').value = '05';
+  $('diffEndHour').value = '17';
   $('diffEndMinute').value = '45';
-  $('diffEndPeriod').value = 'PM';
   $('diffOvernight').checked = false;
-  calculateDifference();
+  calculateDifference(false);
   setInlineError($('errorDiff'), '');
 
   renderTable();

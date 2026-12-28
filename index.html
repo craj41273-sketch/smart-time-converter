@@ -245,50 +245,62 @@
       </header>
 
       <main class="screen-body">
-        <div class="info-banner">Find the difference between two different times</div>
+        <div class="info-banner">Find the difference between two times (24-hour format)</div>
 
         <div class="card input-card diff-input-card">
           <div class="time-row">
-            <label class="time-row-label" for="diffStartHour">Start Time</label>
+            <span class="time-row-label">Start Time</span>
             <div class="time-selects">
-              <select class="field-select select-compact" id="diffStartHour" data-min="1" data-max="12" data-default="09" aria-label="Start hour"></select>
-              <select class="field-select select-compact" id="diffStartMinute" data-min="0" data-max="59" data-default="30" aria-label="Start minute"></select>
-              <select class="field-select select-period" id="diffStartPeriod" aria-label="Start AM or PM">
-                <option value="AM" selected>AM</option>
-                <option value="PM">PM</option>
-              </select>
+              <div class="field-group">
+                <label class="field-sub-label" for="diffStartHour">Hour (00–23)</label>
+                <input type="text" inputmode="numeric" class="field-input time-input" id="diffStartHour" value="09" placeholder="HH" autocomplete="off" maxlength="6" aria-describedby="errorDiff">
+              </div>
+              <div class="field-group">
+                <label class="field-sub-label" for="diffStartMinute">Minute (00–59)</label>
+                <input type="text" inputmode="numeric" class="field-input time-input" id="diffStartMinute" value="30" placeholder="MM" autocomplete="off" maxlength="6" aria-describedby="errorDiff">
+              </div>
             </div>
           </div>
 
           <div class="time-row">
-            <label class="time-row-label" for="diffEndHour">End Time</label>
+            <span class="time-row-label">End Time</span>
             <div class="time-selects">
-              <select class="field-select select-compact" id="diffEndHour" data-min="1" data-max="12" data-default="05" aria-label="End hour"></select>
-              <select class="field-select select-compact" id="diffEndMinute" data-min="0" data-max="59" data-default="45" aria-label="End minute"></select>
-              <select class="field-select select-period" id="diffEndPeriod" aria-label="End AM or PM">
-                <option value="AM">AM</option>
-                <option value="PM" selected>PM</option>
-              </select>
+              <div class="field-group">
+                <label class="field-sub-label" for="diffEndHour">Hour (00–23)</label>
+                <input type="text" inputmode="numeric" class="field-input time-input" id="diffEndHour" value="17" placeholder="HH" autocomplete="off" maxlength="6" aria-describedby="errorDiff">
+              </div>
+              <div class="field-group">
+                <label class="field-sub-label" for="diffEndMinute">Minute (00–59)</label>
+                <input type="text" inputmode="numeric" class="field-input time-input" id="diffEndMinute" value="45" placeholder="MM" autocomplete="off" maxlength="6" aria-describedby="errorDiff">
+              </div>
             </div>
           </div>
 
           <label class="check-row" for="diffOvernight">
             <input type="checkbox" class="check-input" id="diffOvernight">
-            <span class="check-text">End time is next day</span>
+            <span class="check-text">End time is next day (Overnight)</span>
           </label>
         </div>
 
         <p class="form-error" id="errorDiff" role="alert" aria-live="polite"></p>
-        <button type="button" class="btn btn-primary btn-block" id="btnCalcDiff">Calculate</button>
+        <button type="button" class="btn btn-primary btn-block" id="btnCalcDiff">Calculate Difference</button>
 
         <div class="diff-result-card">
           <div class="diff-icon-wrap" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>
           </div>
-          <p class="diff-context" id="diffContext">09:30 AM → 05:45 PM</p>
-          <p class="diff-duration" id="diffMain">8 Hours 15 Minutes</p>
+          <p class="diff-result-label">Time Difference</p>
+          <p class="diff-duration" id="diffMain">08 Hours 15 Minutes</p>
 
           <div class="diff-stat-grid">
+            <div class="diff-stat-box">
+              <p class="diff-stat-label">Start Time</p>
+              <p class="diff-stat-value" id="diffStartDisplay">09:30</p>
+            </div>
+            <div class="diff-stat-box">
+              <p class="diff-stat-label">End Time</p>
+              <p class="diff-stat-value" id="diffEndDisplay">17:45</p>
+            </div>
             <div class="diff-stat-box">
               <p class="diff-stat-label">Total Minutes</p>
               <p class="diff-stat-value" id="diffMinutes">495</p>
@@ -298,6 +310,17 @@
               <p class="diff-stat-value" id="diffSeconds">29,700</p>
             </div>
           </div>
+        </div>
+
+        <div class="action-row">
+          <button type="button" class="btn btn-primary" id="btnCopyDiff">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            <span class="btn-label">Copy Result</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btnResetDiff">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+            <span class="btn-label">Reset</span>
+          </button>
         </div>
       </main>
     </section>
