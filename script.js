@@ -49,6 +49,19 @@
     return hour24 * 60 + minute;
   }
 
+  // Keep segmented AM/PM radio buttons in sync with their hidden input and notify on change.
+  function wirePeriodSegmented(hiddenInput) {
+    const radios = document.querySelectorAll(`input[name="${hiddenInput.id}"]`);
+    radios.forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          hiddenInput.value = radio.value;
+          hiddenInput.dispatchEvent(new Event('change'));
+        }
+      });
+    });
+  }
+
   function to24Hour(hour12, minute, period) {
     // hour12: 1-12, period: 'AM'|'PM'
     let hour24;
@@ -97,7 +110,7 @@
     toggle.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
     // Keep Android status bar color in sync with the theme.
     const meta = document.getElementById('metaThemeColor');
-    if (meta) meta.setAttribute('content', isDark ? '#0b1522' : '#f5f8fc');
+    if (meta) meta.setAttribute('content', isDark ? '#07111F' : '#F5F7FB');
     if (persist) {
       try { localStorage.setItem('stc-theme', theme); } catch (_) { /* ignore */ }
     }
@@ -367,11 +380,14 @@
       el.addEventListener('input', () => convert(false));
     });
     periodEl.addEventListener('change', () => convert(false));
+    wirePeriodSegmented(periodEl);
 
     $('btnClear12').addEventListener('click', () => {
       hourEl.value = '';
       minEl.value = '';
       periodEl.value = 'AM';
+      const amRadio = document.querySelector('input[name="h12Period"][value="AM"]');
+      if (amRadio) amRadio.checked = true;
       clearErrors();
       resetResult();
       hourEl.focus();
@@ -398,6 +414,7 @@
     const minutesEl = $('diffMinutes');
     const secondsEl = $('diffSeconds');
     const copyPayload = $('diffCopyPayload');
+    const midnightEl = $('diffMidnight');
 
     const allInputs = [startHour, startMin, startPeriod, endHour, endMin, endPeriod, overnight];
 
@@ -411,6 +428,7 @@
       minutesEl.textContent = '--';
       secondsEl.textContent = '--';
       copyPayload.textContent = '';
+      midnightEl.hidden = true;
       noteEl.textContent = 'Enter a start and end time, then press Calculate.';
     }
 
@@ -484,6 +502,7 @@
           minutesEl.textContent = '--';
           secondsEl.textContent = '--';
           copyPayload.textContent = '';
+          midnightEl.hidden = true;
           noteEl.textContent = msg;
           return null;
         }
@@ -498,7 +517,8 @@
 
       mainEl.textContent = durationText;
       minutesEl.textContent = String(totalMinutes);
-      secondsEl.textContent = String(totalSeconds);
+      secondsEl.textContent = totalSeconds.toLocaleString('en-US');
+      midnightEl.hidden = !(isOvernight && end.minutesSinceMidnight <= start.minutesSinceMidnight);
 
       const summary = `Start: ${start.label}\nEnd: ${end.label}\nDifference: ${durationText}\nTotal minutes: ${totalMinutes}\nTotal seconds: ${totalSeconds}${isOvernight ? '\n(Next Day / Overnight)' : ''}`;
       copyPayload.textContent = summary;
@@ -521,6 +541,9 @@
       el.addEventListener(evt, () => calculate(false));
     });
 
+    wirePeriodSegmented(startPeriod);
+    wirePeriodSegmented(endPeriod);
+
     $('btnClearDiff').addEventListener('click', () => {
       startHour.value = '';
       startMin.value = '';
@@ -528,6 +551,10 @@
       endHour.value = '';
       endMin.value = '';
       endPeriod.value = 'PM';
+      const startAM = document.querySelector('input[name="diffStartPeriod"][value="AM"]');
+      const endPM = document.querySelector('input[name="diffEndPeriod"][value="PM"]');
+      if (startAM) startAM.checked = true;
+      if (endPM) endPM.checked = true;
       overnight.checked = false;
       clearErrors();
       resetResult();
@@ -559,14 +586,43 @@
 
   function initReferenceTable() {
     const tbody = $('refTableBody');
+    const refList = $('refList');
     const searchEl = $('tableSearch');
+    const hourFilter = $('hourFilter');
     const metaEl = $('tableMeta');
     const emptyEl = $('tableEmpty');
     const data = buildReferenceData();
 
-    function render(filterText) {
-      const q = (filterText || '').trim().toLowerCase();
+    function matchesFilter(row) {
+      const f = hourFilter.value;
+      const h = row.hour24;
+      switch (f) {
+        case 'am': return h < 12;
+        case 'pm': return h >= 12;
+        case 'morning': return h >= 6 && h <= 11;
+        case 'afternoon': return h >= 12 && h <= 17;
+        case 'evening': return h >= 18 && h <= 23;
+        case 'night': return h >= 0 && h <= 5;
+        default: return true;
+      }
+    }
+
+    function makeCopyButton(text, className) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = className;
+      btn.setAttribute('aria-label', `Copy ${text}`);
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>Copy</span>';
+      btn.addEventListener('click', function () {
+        copyText(text, this);
+      });
+      return btn;
+    }
+
+    function render() {
+      const q = (searchEl.value || '').trim().toLowerCase();
       const filtered = data.filter((row) => {
+        if (!matchesFilter(row)) return false;
         if (!q) return true;
         const haystack = [
           row.label24,
@@ -581,8 +637,10 @@
       });
 
       tbody.innerHTML = '';
+      refList.innerHTML = '';
 
       filtered.forEach((row, index) => {
+        // Desktop table row
         const tr = document.createElement('tr');
 
         const tdNum = document.createElement('td');
@@ -606,15 +664,7 @@
 
         const tdAction = document.createElement('td');
         tdAction.className = 'col-action';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn-copy-row';
-        btn.setAttribute('aria-label', `Copy ${row.label24} conversion`);
-        btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>Copy</span>';
-        btn.addEventListener('click', function () {
-          copyText(`${row.label24} = ${row.label12}`, this);
-        });
-        tdAction.appendChild(btn);
+        tdAction.appendChild(makeCopyButton(`${row.label24} = ${row.label12}`, 'btn-copy-row'));
 
         tr.appendChild(tdNum);
         tr.appendChild(td24);
@@ -622,6 +672,33 @@
         tr.appendChild(tdPeriod);
         tr.appendChild(tdAction);
         tbody.appendChild(tr);
+
+        // Mobile compact card
+        const card = document.createElement('div');
+        card.className = 'ref-item';
+
+        const left = document.createElement('div');
+        left.className = 'ref-item-left';
+        const t24 = document.createElement('div');
+        t24.className = 'ref-item-24';
+        t24.textContent = row.label24;
+        const t12 = document.createElement('div');
+        t12.className = 'ref-item-12';
+        t12.textContent = row.label12;
+        left.appendChild(t24);
+        left.appendChild(t12);
+
+        const right = document.createElement('div');
+        right.className = 'ref-item-right';
+        const p2 = document.createElement('span');
+        p2.className = 'period-pill ' + (row.period === 'AM' ? 'period-am' : 'period-pm');
+        p2.textContent = row.period;
+        right.appendChild(p2);
+        right.appendChild(makeCopyButton(`${row.label24} = ${row.label12}`, 'btn-copy-row'));
+
+        card.appendChild(left);
+        card.appendChild(right);
+        refList.appendChild(card);
       });
 
       const total = data.length;
@@ -630,10 +707,54 @@
         ? `Showing all ${total} hours (00:00 to 23:00).`
         : `Showing ${shown} of ${total} hours.`;
       emptyEl.hidden = shown !== 0;
+      if (refList) {
+        refList.style.display = shown === 0 ? 'none' : '';
+      }
     }
 
-    searchEl.addEventListener('input', () => render(searchEl.value));
-    render('');
+    searchEl.addEventListener('input', render);
+    hourFilter.addEventListener('change', render);
+    render();
+  }
+
+  // Highlight active destination in the bottom navigation bar
+  function initBottomNav() {
+    const items = document.querySelectorAll('.bottom-nav-item');
+    if (!items.length) return;
+
+    function setActive(key) {
+      items.forEach((item) => {
+        const active = item.getAttribute('data-nav') === key;
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'true');
+        else item.removeAttribute('aria-current');
+      });
+    }
+
+    items.forEach((item) => {
+      item.addEventListener('click', () => setActive(item.getAttribute('data-nav')));
+    });
+
+    const sections = [
+      { el: document.getElementById('home'), key: 'home' },
+      { el: document.getElementById('converter-24'), key: 'converter' },
+      { el: document.getElementById('converter-12'), key: 'converter' },
+      { el: document.getElementById('difference'), key: 'difference' },
+      { el: document.getElementById('reference'), key: 'reference' }
+    ];
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const match = sections.find((s) => s.el === entry.target);
+            if (match) setActive(match.key);
+          }
+        });
+      }, { rootMargin: '-20% 0px -60% 0px', threshold: 0 });
+
+      sections.forEach((s) => { if (s.el) observer.observe(s.el); });
+    }
   }
 
   // -------------------- Footer year --------------------
@@ -650,6 +771,7 @@
     initConverter12();
     initDifference();
     initReferenceTable();
+    initBottomNav();
     initFooterYear();
   }
 
