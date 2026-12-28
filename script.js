@@ -110,7 +110,7 @@
     toggle.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
     // Keep Android status bar color in sync with the theme.
     const meta = document.getElementById('metaThemeColor');
-    if (meta) meta.setAttribute('content', isDark ? '#07111F' : '#F5F7FB');
+    if (meta) meta.setAttribute('content', isDark ? '#07111F' : '#F3F7FD');
     if (persist) {
       try { localStorage.setItem('stc-theme', theme); } catch (_) { /* ignore */ }
     }
@@ -592,6 +592,7 @@
     const metaEl = $('tableMeta');
     const emptyEl = $('tableEmpty');
     const data = buildReferenceData();
+    let currentRows = data;
 
     function matchesFilter(row) {
       const f = hourFilter.value;
@@ -701,6 +702,8 @@
         refList.appendChild(card);
       });
 
+      currentRows = filtered;
+
       const total = data.length;
       const shown = filtered.length;
       metaEl.textContent = shown === total
@@ -714,6 +717,17 @@
 
     searchEl.addEventListener('input', render);
     hourFilter.addEventListener('change', render);
+
+    // Copy the currently visible reference rows as plain text.
+    $('btnCopyTable').addEventListener('click', function () {
+      if (!currentRows.length) {
+        showToast('No rows to copy.');
+        return;
+      }
+      const lines = currentRows.map((r) => `${r.label24} = ${r.label12}`);
+      copyText('24-Hour | 12-Hour\n' + lines.join('\n'), this);
+    });
+
     render();
   }
 

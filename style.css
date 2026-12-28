@@ -7,15 +7,15 @@
   /* Brand */
   --navy: #071B49;
   --navy-deep: #04122f;
-  --blue: #1769E0;
-  --blue-dark: #1258bd;
+  --blue: #0878F9;
+  --blue-dark: #0665d1;
   --blue-soft: #e8f1ff;
   --teal: #16A36A;
   --teal-soft: #e8f7f1;
   --amber: #FFB800;
 
   /* Surfaces */
-  --bg: #F5F7FB;
+  --bg: #F3F7FD;
   --bg-elevated: #FFFFFF;
   --bg-muted: #eef2f8;
   --bg-hero-a: #edf3ff;
@@ -337,6 +337,10 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+}
+
+.highlight-yellow {
+  color: #FFC400;
 }
 
 .hero-subtitle {
@@ -1786,4 +1790,28 @@ html[data-theme="dark"] .midnight-badge {
 :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+
+.hero-visual {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 4px;
+}
+
+.hero-clock {
+  width: clamp(150px, 42vw, 210px);
+  height: auto;
+  filter: drop-shadow(0 12px 26px rgba(7, 27, 73, 0.18));
+  animation: floatClock 5s ease-in-out infinite;
+}
+
+@keyframes floatClock {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-clock {
+    animation: none;
+  }
 }
