@@ -612,21 +612,84 @@
   let phaseIntervals = SAMPLE_PHASE.map((r) => ({ ...r }));
   let manualInterruptions = []; // {start,end}
 
-  function parseHM(raw, label, allow2400) {
-    const s = String(raw == null ? '' : raw).trim();
-    if (!s) return { error: `${label} is required.` };
-    if (/am|pm/i.test(s)) return { error: `${label} must use 24-hour format only (no AM/PM).` };
+  // Format numeric keypad input into HH:MM (auto-insert colon). Letters (AM/PM) are kept so validation rejects them.
+  function formatTimeInput(value) {
+    const s = String(value == null ? '' : value);
+    if (/[a-z]/i.test(s)) return s;
+    const colonMatch = s.match(/^(\d{1,2}):(\d{0,2})$/);
+    if (colonMatch) {
+      return colonMatch[2].length ? pad2(Number(colonMatch[1])) + ':' + colonMatch[2] : colonMatch[1] + ':';
+    }
+    const digits = s.replace(/\D/g, '').slice(0, 4);
+    if (digits.length <= 2) return digits;
+    return digits.slice(0, 2) + ':' + digits.slice(2);
+  }
+
+  function formatDuration(minutes) {
+    const m = Math.max(0, Math.round(Number(minutes)));
+    if (!Number.isFinite(m)) return '00:00';
+    return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
+  }
+
+  // Parse HH:MM (or 4 raw digits like "0830") to integer minutes; returns null when invalid.
+  // 24:00 -> 1440 only when allow2400 (end-of-day end times); never allowed for start times.
+  function parseTimeToMinutes(raw, allow2400 = false) {
+    let s = String(raw == null ? '' : raw).trim();
+    if (!s || /am|pm/i.test(s) || /[a-z]/i.test(s)) return null;
+    if (/^\d{4}$/.test(s)) s = formatTimeInput(s);
     const m = s.match(/^(\d{1,2})\s*:\s*(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (min > 59 || h > 24) return null;
+    if (h === 24) return allow2400 && min === 0 ? 1440 : null;
+    return h * 60 + min;
+  }
+
+  // Integer-minute duration endMinutes - startMinutes (supports midnight crossing when end < start).
+  function calculateIntervalDuration(start, end) {
+    const s = typeof start === 'number' && Number.isFinite(start) ? start : parseTimeToMinutes(start, false);
+    const e = typeof end === 'number' && Number.isFinite(end) ? end : parseTimeToMinutes(end, true);
+    if (s === null || e === null) return null;
+    const diff = e - s;
+    return diff < 0 ? diff + 1440 : diff;
+  }
+
+  // Sum of valid operating interval durations in integer minutes (never double-counts invalid/missing rows).
+  function calculateTotalOperatingTime(intervals) {
+    if (!Array.isArray(intervals)) return 0;
+    return intervals.reduce((sum, item) => {
+      if (typeof item === 'number') return Number.isFinite(item) && item > 0 ? sum + item : sum;
+      if (item && typeof item === 'object') {
+        const d = calculateIntervalDuration(
+          item.startMin !== undefined ? item.startMin : item.start,
+          item.endMin !== undefined ? item.endMin : item.end
+        );
+        return d !== null && d > 0 ? sum + d : sum;
+      }
+      return sum;
+    }, 0);
+  }
+
+  // Detailed parser that wraps parseTimeToMinutes rules with user-friendly, field-specific messages.
+  function parseHM(raw, label, allow2400) {
+    const trimmed = String(raw == null ? '' : raw).trim();
+    if (!trimmed) return { error: `${label} is required.` };
+    if (/am|pm/i.test(trimmed)) return { error: `${label} must use 24-hour format only (no AM/PM).` };
+    if (/[a-z]/i.test(trimmed)) return { error: `${label} must be in HH:MM format (for example 13:45) without letters.` };
+    const normalized = /^\d{4}$/.test(trimmed) ? formatTimeInput(trimmed) : trimmed;
+    const m = normalized.match(/^(\d{1,2})\s*:\s*(\d{2})$/);
     if (!m) return { error: `${label} must be in HH:MM format (for example 13:45).` };
     const h = Number(m[1]);
     const min = Number(m[2]);
-    if (min < 0 || min > 59) return { error: `${label} minutes must be between 00 and 59.` };
-    if (h === 24 && min === 0) {
+    if (min > 59) return { error: `${label} minutes must be between 00 and 59.` };
+    if (h === 24) {
+      if (min !== 0) return { error: `${label} cannot be 24:${pad2(min)}. 24:00 is the only valid time in hour 24 (end of day).` };
       if (!allow2400) return { error: `${label} cannot be 24:00. Use 00:00 for a start time; 24:00 is allowed only as an end-of-day end time.` };
       return { value: 1440 };
     }
-    if (h < 0 || h > 23) return { error: `${label} hour must be between 00 and 23${allow2400 ? ' (or 24:00 as end of day)' : ''}.` };
-    return { value: h * 60 + min };
+    if (h > 23) return { error: `${label} hour must be between 00 and 23${allow2400 ? ' (or 24:00 as end of day)' : ''}.` };
+    return { value: parseTimeToMinutes(`${pad2(h)}:${pad2(min)}`, allow2400) };
   }
 
   function fmtHM(totalMin) {
@@ -635,8 +698,7 @@
     return `${pad2(Math.floor(t / 60))}:${pad2(t % 60)}`;
   }
   function fmtDur(mins) {
-    const m = Math.max(0, Math.round(mins));
-    return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
+    return formatDuration(mins);
   }
 
   function normalizeInterval(start, end, label) {
@@ -676,10 +738,6 @@
     return out.filter((s) => s.end > s.start);
   }
 
-  function escapeHtml(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
   function readPhaseRowsFromDom() {
     const tbody = $('phaseRows');
     if (!tbody) return;
@@ -689,17 +747,42 @@
     ends.forEach((inp) => { const i = Number(inp.getAttribute('data-idx')); if (phaseIntervals[i]) phaseIntervals[i].end = inp.value; });
   }
 
-  function makeInput(value, className, dataAttr, dataVal, ariaLabel) {
+  function makeInput(value, className, dataAttr, dataVal, ariaLabel, allow2400) {
     const inp = document.createElement('input');
+    const initial = String(value == null ? '' : value);
     inp.setAttribute('type', 'text');
     inp.setAttribute('inputmode', 'numeric');
     inp.setAttribute('class', 'field-input ' + className);
     inp.className = 'field-input ' + className;
     inp.setAttribute(dataAttr, String(dataVal));
-    inp.value = value;
+    inp.value = /[a-z]/i.test(initial) ? initial : formatTimeInput(initial);
     inp.setAttribute('placeholder', 'HH:MM');
-    inp.setAttribute('maxlength', '5');
+    inp.setAttribute('maxlength', '7');
+    inp.setAttribute('autocomplete', 'off');
     inp.setAttribute('aria-label', ariaLabel);
+
+    inp.addEventListener('input', () => {
+      const raw = inp.value;
+      if (/[a-z]/i.test(raw)) return; // keep letters visible so AM/PM validation rejects them
+      const rawPos = typeof inp.selectionStart === 'number' ? inp.selectionStart : raw.length;
+      const formatted = formatTimeInput(raw);
+      if (formatted === raw) return;
+      const digitsBefore = raw.slice(0, rawPos).replace(/\D/g, '').length;
+      inp.value = formatted;
+      const colonAt = formatted.indexOf(':');
+      let nextPos;
+      if (colonAt === -1) nextPos = Math.min(digitsBefore, formatted.length);
+      else if (digitsBefore <= 2 && rawPos <= colonAt) nextPos = Math.min(digitsBefore, colonAt);
+      else nextPos = Math.min(formatted.length, digitsBefore + 1);
+      if (typeof inp.setSelectionRange === 'function') {
+        try { inp.setSelectionRange(nextPos, nextPos); } catch (_) { /* selection unsupported */ }
+      }
+    });
+
+    inp.addEventListener('blur', () => {
+      const mins = parseTimeToMinutes(inp.value, Boolean(allow2400));
+      inp.value = mins !== null ? fmtHM(mins) : formatTimeInput(inp.value);
+    });
     return inp;
   }
 
@@ -720,17 +803,19 @@
     while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
     phaseIntervals.forEach((row, idx) => {
       const tr = document.createElement('tr');
-      const startInp = makeInput(row.start, 'phase-start', 'data-idx', idx, `3-phase start time ${idx + 1}`);
-      const endInp = makeInput(row.end, 'phase-end', 'data-idx', idx, `3-phase end time ${idx + 1}`);
+      const startInp = makeInput(row.start, 'phase-start', 'data-idx', idx, `3-phase start time ${idx + 1}`, false);
+      const endInp = makeInput(row.end, 'phase-end', 'data-idx', idx, `3-phase end time ${idx + 1}`, true);
       const onPhaseInput = () => { row.start = startInp.value; row.end = endInp.value; calcSchedule(false, false); };
       startInp.addEventListener('input', onPhaseInput);
       endInp.addEventListener('input', onPhaseInput);
+      startInp.addEventListener('blur', onPhaseInput);
+      endInp.addEventListener('blur', onPhaseInput);
       const td1 = document.createElement('td'); td1.appendChild(startInp);
       const td2 = document.createElement('td'); td2.appendChild(endInp);
       const td3 = document.createElement('td');
-      td3.className = 'schedule-dur';
+      td3.className = 'schedule-dur phase-dur';
       td3.id = `phaseDur-${idx}`;
-      td3.textContent = '--:--';
+      td3.textContent = computeRowDurationText(row.start, row.end);
       const td4 = document.createElement('td');
       const removeBtn = makeBtn('Remove', 'btn-mini-danger phase-remove', 'data-idx', idx, `Remove interval ${idx + 1}`);
       removeBtn.addEventListener('click', () => {
@@ -764,13 +849,16 @@
     manualInterruptions = next.filter(Boolean);
   }
 
+  function computeRowDurationText(startRaw, endRaw) {
+    const s = parseTimeToMinutes(startRaw, false);
+    const e = parseTimeToMinutes(endRaw, true);
+    if (s === null || e === null) return '--:--'; // only when a time itself is not yet a valid HH:MM
+    const d = calculateIntervalDuration(s, e);
+    return d === null ? '--:--' : formatDuration(d);
+  }
+
   function manualDurationText(row) {
-    const s = parseHM(row.start, 's', false);
-    const e = parseHM(row.end, 'e', true);
-    if (s.error || e.error) return '--:--';
-    let d = e.value - s.value;
-    if (d < 0) d += 1440;
-    return d > 0 ? fmtDur(d) : '--:--';
+    return computeRowDurationText(row.start, row.end);
   }
 
   function renderAutoRows(autoInterrupts) {
@@ -794,15 +882,17 @@
     while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
     manualInterruptions.forEach((row, idx) => {
       const tr = document.createElement('tr');
-      const startInp = makeInput(row.start, 'manual-int-start', 'data-midx', idx, `Manual interruption start ${idx + 1}`);
-      const endInp = makeInput(row.end, 'manual-int-end', 'data-midx', idx, `Manual interruption end ${idx + 1}`);
+      const startInp = makeInput(row.start, 'manual-int-start', 'data-midx', idx, `Manual interruption start ${idx + 1}`, false);
+      const endInp = makeInput(row.end, 'manual-int-end', 'data-midx', idx, `Manual interruption end ${idx + 1}`, true);
       const onManInput = () => { row.start = startInp.value; row.end = endInp.value; calcSchedule(false, false); };
       startInp.addEventListener('input', onManInput);
       endInp.addEventListener('input', onManInput);
+      startInp.addEventListener('blur', onManInput);
+      endInp.addEventListener('blur', onManInput);
       const td1 = document.createElement('td'); td1.appendChild(startInp);
       const td2 = document.createElement('td'); td2.appendChild(endInp);
       const td3 = document.createElement('td');
-      td3.className = 'schedule-dur';
+      td3.className = 'schedule-dur manual-int-dur';
       td3.textContent = manualDurationText(row);
       const td4 = document.createElement('td');
       const removeBtn = makeBtn('Remove', 'btn-mini-danger manual-int-remove', 'data-midx', idx, `Remove manual interruption ${idx + 1}`);
@@ -821,56 +911,61 @@
   function updateManualDurations() {
     const tbody = $('manualIntRows');
     if (!tbody) return;
-    const starts = tbody.querySelectorAll('.manual-int-start');
-    starts.forEach((inp) => {
-      const idx = Number(inp.getAttribute('data-midx'));
-      const tr = inp.parentNode ? inp.parentNode.parentNode : null;
-      if (tr && tr.querySelectorAll) {
-        const cells = tr.querySelectorAll('td');
-        if (cells[2]) cells[2].textContent = manualDurationText(manualInterruptions[idx] || {});
-      }
+    tbody.querySelectorAll('.manual-int-dur').forEach((cell, idx) => {
+      cell.textContent = manualDurationText(manualInterruptions[idx] || {});
     });
-  }
-
-  function failSchedule(msg, showToastOnError) {
-    setInlineError($('errorSchedule'), msg);
-    if (showToastOnError) {
-      showToast(msg, 'error');
-      const vb = $('dayValidation');
-      vb.className = 'validation-banner is-error';
-      vb.classList.add('is-error');
-      $('dayValidationIcon').textContent = '!';
-      $('dayValidationText').textContent = msg;
-      ['dashPhase','dashInterrupt','dashLine','phaseTotal','interruptTotal','lineTotal'].forEach((id) => { if ($(id)) $(id).textContent = '--:--'; });
-    }
-    return false;
   }
 
   function calcSchedule(showToastOnError, refreshManual) {
     readPhaseRowsFromDom();
     readManualInterruptionsFromDom();
-    const errEl = $('errorSchedule');
-    setInlineError(errEl, '');
     const state = computeScheduleState();
-    if (state.error) return failSchedule(state.error, showToastOnError);
 
+    // Always render computed durations and totals from valid intervals (never wipe valid data to --:--).
     renderScheduleResults(state, refreshManual !== false);
-    return true;
+    setInlineError($('errorSchedule'), state.error || '');
+
+    if (state.error && showToastOnError) showToast(state.error, 'error');
+    return !state.error;
+  }
+
+  function applyScheduleErrorHighlights(invalidRows) {
+    const tbody = $('phaseRows');
+    if (tbody) {
+      tbody.querySelectorAll('.phase-start').forEach((inp) => {
+        const i = Number(inp.getAttribute('data-idx'));
+        const bad = invalidRows && invalidRows.phase && invalidRows.phase[i];
+        inp.classList.toggle('has-error', Boolean(bad && bad.s));
+      });
+      tbody.querySelectorAll('.phase-end').forEach((inp) => {
+        const i = Number(inp.getAttribute('data-idx'));
+        const bad = invalidRows && invalidRows.phase && invalidRows.phase[i];
+        inp.classList.toggle('has-error', Boolean(bad && bad.e));
+      });
+    }
+    const mBody = $('manualIntRows');
+    if (mBody) {
+      mBody.querySelectorAll('.manual-int-start').forEach((inp) => {
+        const i = Number(inp.getAttribute('data-midx'));
+        const bad = invalidRows && invalidRows.manual && invalidRows.manual[i];
+        inp.classList.toggle('has-error', Boolean(bad && bad.s));
+      });
+      mBody.querySelectorAll('.manual-int-end').forEach((inp) => {
+        const i = Number(inp.getAttribute('data-midx'));
+        const bad = invalidRows && invalidRows.manual && invalidRows.manual[i];
+        inp.classList.toggle('has-error', Boolean(bad && bad.e));
+      });
+    }
   }
 
   function renderScheduleResults(state, refreshManual) {
-    const { mergedPhase = [], autoInterrupts = [], manualSegs = [], lineSegs = [], phaseTotal = 0, interruptTotal = 0, lineTotal = 0, validationOk = false } = state;
+    const { autoInterrupts = [], manualSegs = [], lineSegs = [], phaseTotal = 0, interruptTotal = 0, lineTotal = 0, validationOk = false, error = '', invalidRows = null } = state;
 
     phaseIntervals.forEach((row, idx) => {
       const durEl = $(`phaseDur-${idx}`);
-      if (!durEl) return;
-      const s = parseHM(row.start, 'start', false);
-      const e = parseHM(row.end, 'end', true);
-      if (s.error || e.error) { durEl.textContent = '--:--'; return; }
-      let d = e.value - s.value;
-      if (d < 0) d += 1440;
-      durEl.textContent = d > 0 ? fmtDur(d) : '--:--';
+      if (durEl) durEl.textContent = computeRowDurationText(row.start, row.end);
     });
+    applyScheduleErrorHighlights(invalidRows);
 
     $('phaseTotal').textContent = fmtDur(phaseTotal);
     $('dashPhase').textContent = fmtDur(phaseTotal);
@@ -908,11 +1003,13 @@
       v.className = 'validation-banner is-error';
       v.classList.add('is-error');
       $('dayValidationIcon').textContent = '!';
-      $('dayValidationText').textContent = `24-hour verification failed: ${fmtDur(phaseTotal)} + ${fmtDur(interruptTotal)} + ${fmtDur(lineTotal)} does not equal 24:00.`;
+      $('dayValidationText').textContent = error
+        ? `Fix schedule input: ${error}`
+        : `24-hour verification failed: ${fmtDur(phaseTotal)} + ${fmtDur(interruptTotal)} + ${fmtDur(lineTotal)} = ${fmtDur(phaseTotal + interruptTotal + lineTotal)} (must equal 24:00).`;
     }
 
     const intSegs = mergeSegments(autoInterrupts.map(({start,end})=>({start,end})).concat(manualSegs));
-    renderTimeline(mergedPhase, intSegs, lineSegs);
+    renderTimeline(state.mergedPhase || [], intSegs, lineSegs);
     renderReport(state);
   }
 
@@ -985,8 +1082,8 @@
     while (el.firstChild) el.removeChild(el.firstChild);
 
     const phasePairs = parsedPhase.map((p, i) => {
-      let d = p.endMin - p.startMin; if (d < 0) d += 1440;
-      return [`${i + 1}. ${fmtHM(p.startMin)} - ${fmtHM(p.endMin)}${p.crossed ? ' (crosses midnight)' : ''}`, fmtDur(d)];
+      const d = calculateIntervalDuration(p.startMin, p.endMin) || 0;
+      return [`${i + 1}. ${fmtHM(p.startMin)} - ${fmtHM(p.endMin)}${p.crossed ? ' (crosses midnight)' : ''}`, formatDuration(d)];
     });
     appendReportSection(el, '3-Phase Operating Intervals', phasePairs);
 
@@ -1013,76 +1110,144 @@
   function computeScheduleState() {
     readPhaseRowsFromDom();
     readManualInterruptionsFromDom();
-    const empty = { parsedPhase:[], mergedPhase:[], autoInterrupts:[], manualSegs:[], lineSegs:[], phaseTotal:0, interruptTotal:0, lineTotal:1440, validationOk:false, error:'' };
-    if (!phaseIntervals.length) return { ...empty, error:'Please add at least one 3-phase operating interval.' };
+    const errors = [];
+    const invalidRows = { phase: {}, manual: {} };
+    const markPhase = (i, sBad, eBad) => { invalidRows.phase[i] = { s: Boolean(sBad), e: Boolean(eBad) }; };
+    const markManual = (i, sBad, eBad) => { invalidRows.manual[i] = { s: Boolean(sBad), e: Boolean(eBad) }; };
+
+    if (!phaseIntervals.length) errors.push('Please add at least one 3-phase operating interval.');
+
     const parsedPhase = [];
     const seen = new Set();
     for (let i = 0; i < phaseIntervals.length; i++) {
       const row = phaseIntervals[i];
       const s = parseHM(row.start, `3-Phase interval ${i + 1} start time`, false);
-      if (s.error) return { ...empty, error: s.error };
       const e = parseHM(row.end, `3-Phase interval ${i + 1} end time`, true);
-      if (e.error) return { ...empty, error: e.error };
+      if (s.error || e.error) {
+        if (s.error) errors.push(s.error);
+        if (e.error) errors.push(e.error);
+        markPhase(i, Boolean(s.error), Boolean(e.error));
+        continue;
+      }
       const norm = normalizeInterval(s.value, e.value, `3-Phase interval ${i + 1}`);
-      if (norm.error) return { ...empty, error: norm.error };
+      if (norm.error) {
+        errors.push(norm.error);
+        markPhase(i, true, true);
+        continue;
+      }
       const key = `${s.value}-${e.value}`;
-      if (seen.has(key)) return { ...empty, error: `Duplicate 3-phase interval detected (${row.start}-${row.end}).` };
+      if (seen.has(key)) {
+        errors.push(`Duplicate 3-phase interval detected (${fmtHM(s.value)}-${fmtHM(e.value)}).`);
+        markPhase(i, true, true);
+        continue;
+      }
       seen.add(key);
-      parsedPhase.push({ ...row, startMin: s.value, endMin: e.value, segments: norm.segments, crossed: norm.crossed, index: i });
+      parsedPhase.push({
+        ...row, startMin: s.value, endMin: e.value,
+        durationMin: calculateIntervalDuration(s.value, e.value),
+        segments: norm.segments, crossed: norm.crossed, index: i
+      });
     }
+
     const allPhaseSegs = [];
     parsedPhase.forEach((p) => p.segments.forEach((s) => allPhaseSegs.push({ ...s, sourceIndex: p.index })));
     const sortedPhase = allPhaseSegs.slice().sort((a,b)=>a.start-b.start||a.end-b.end);
-    for (let i=1;i<sortedPhase.length;i++){
-      const prev=sortedPhase[i-1], cur=sortedPhase[i];
-      if (cur.start < prev.end) return { ...empty, parsedPhase, error: `Overlapping 3-phase intervals detected around ${fmtHM(cur.start)}. Please fix the times.` };
-    }
-    const mergedPhase = mergeSegments(allPhaseSegs);
-    const phaseTotal = totalMin(mergedPhase);
-    const AUTO_INTERRUPTION_MAX_MIN = 60;
-    const autoInterrupts = [];
-    for (let i=1;i<mergedPhase.length;i++) {
-      const prev=mergedPhase[i-1], cur=mergedPhase[i];
-      const gap = cur.start - prev.end;
-      if (gap > 0 && gap <= AUTO_INTERRUPTION_MAX_MIN) autoInterrupts.push({ start: prev.end, end: cur.start, source:'Auto (gap)' });
-    }
-    const manualSegs = [];
-    for (let i=0;i<manualInterruptions.length;i++){
-      const row=manualInterruptions[i];
-      if (!String(row.start||'').trim() && !String(row.end||'').trim()) continue;
-      const s=parseHM(row.start, `Manual interruption ${i+1} start time`, false);
-      if (s.error) return { ...empty, parsedPhase, mergedPhase, autoInterrupts, error: s.error };
-      const e=parseHM(row.end, `Manual interruption ${i+1} end time`, true);
-      if (e.error) return { ...empty, parsedPhase, mergedPhase, autoInterrupts, error: e.error };
-      const norm=normalizeInterval(s.value,e.value,`Manual interruption ${i+1}`);
-      if (norm.error) return { ...empty, parsedPhase, mergedPhase, autoInterrupts, error: norm.error };
-      norm.segments.forEach((seg)=>manualSegs.push({...seg, source:'Manual'}));
-    }
-    for (const m of manualSegs) {
-      for (const p of mergedPhase) {
-        if (m.start < p.end && m.end > p.start) return { ...empty, parsedPhase, mergedPhase, autoInterrupts, manualSegs: mergeSegments(manualSegs), error: `Manual interruption ${fmtHM(m.start)}-${fmtHM(m.end)} overlaps 3-phase operating time.` };
+    let overlapFound = false;
+    for (let i = 0; i < sortedPhase.length; i++) {
+      for (let j = i + 1; j < sortedPhase.length; j++) {
+        const a = sortedPhase[i], b = sortedPhase[j];
+        if (b.start >= a.end) break;
+        if (a.sourceIndex !== b.sourceIndex) {
+          overlapFound = true;
+          markPhase(a.sourceIndex, true, true);
+          markPhase(b.sourceIndex, true, true);
+        }
       }
     }
-    const sortedManual = manualSegs.slice().sort((a,b)=>a.start-b.start||a.end-b.end);
-    for (let i=1;i<sortedManual.length;i++){
-      if (sortedManual[i].start < sortedManual[i-1].end) return { ...empty, parsedPhase, mergedPhase, autoInterrupts, manualSegs: mergeSegments(manualSegs), error: `Manual interruptions overlap each other.` };
+    if (overlapFound) {
+      for (let i = 1; i < sortedPhase.length; i++) {
+        const prev = sortedPhase[i - 1], cur = sortedPhase[i];
+        if (cur.start < prev.end && prev.sourceIndex !== cur.sourceIndex) {
+          errors.push(`Overlapping 3-phase intervals detected around ${fmtHM(cur.start)}-${fmtHM(Math.min(prev.end, cur.end))}. Please fix the times.`);
+          break;
+        }
+      }
+      if (!errors.some((m) => m.indexOf('Overlapping 3-phase intervals') !== -1)) {
+        errors.push('Overlapping 3-phase intervals detected. Please fix the times.');
+      }
     }
+
+    const mergedPhase = mergeSegments(allPhaseSegs);
+    const phaseTotal = calculateTotalOperatingTime(parsedPhase.map((p) => p.durationMin));
+    const AUTO_INTERRUPTION_MAX_MIN = 60;
+    const autoInterrupts = [];
+    for (let i = 1; i < mergedPhase.length; i++) {
+      const prev = mergedPhase[i - 1], cur = mergedPhase[i];
+      const gap = cur.start - prev.end;
+      if (gap > 0 && gap <= AUTO_INTERRUPTION_MAX_MIN) autoInterrupts.push({ start: prev.end, end: cur.start, source: 'Auto (gap)' });
+    }
+
+    const manualSegs = [];
+    for (let i = 0; i < manualInterruptions.length; i++) {
+      const row = manualInterruptions[i];
+      if (!String(row.start || '').trim() && !String(row.end || '').trim()) continue; // ignore untouched blank row
+      const s = parseHM(row.start, `Manual interruption ${i + 1} start time`, false);
+      const e = parseHM(row.end, `Manual interruption ${i + 1} end time`, true);
+      if (s.error || e.error) {
+        if (s.error) errors.push(s.error);
+        if (e.error) errors.push(e.error);
+        markManual(i, Boolean(s.error), Boolean(e.error));
+        continue;
+      }
+      const norm = normalizeInterval(s.value, e.value, `Manual interruption ${i + 1}`);
+      if (norm.error) {
+        errors.push(norm.error);
+        markManual(i, true, true);
+        continue;
+      }
+      norm.segments.forEach((seg) => manualSegs.push({ ...seg, source: 'Manual', rowIndex: i }));
+    }
+
+    let manualPhaseOverlap = false;
+    for (const m of manualSegs) {
+      for (const p of mergedPhase) {
+        if (m.start < p.end && m.end > p.start) {
+          manualPhaseOverlap = true;
+          markManual(m.rowIndex, true, true);
+        }
+      }
+    }
+    if (manualPhaseOverlap) errors.push('Manual interruption overlaps 3-phase operating time. Interruptions must not overlap operating periods.');
+
+    const sortedManual = manualSegs.slice().sort((a, b) => a.start - b.start || a.end - b.end);
+    let manualOverlap = false;
+    for (let i = 1; i < sortedManual.length; i++) {
+      if (sortedManual[i].start < sortedManual[i - 1].end) {
+        manualOverlap = true;
+        markManual(sortedManual[i].rowIndex, true, true);
+        markManual(sortedManual[i - 1].rowIndex, true, true);
+      }
+    }
+    if (manualOverlap) errors.push('Manual interruptions overlap each other.');
+
     const mergedManual = mergeSegments(manualSegs);
-    const allInterruptSegs = mergeSegments(autoInterrupts.map(({start,end})=>({start,end})).concat(mergedManual));
+    const allInterruptSegs = mergeSegments(autoInterrupts.map(({start,end}) => ({start,end})).concat(mergedManual));
     const unionPI = mergeSegments(mergedPhase.concat(allInterruptSegs));
-    const interruptTotal = totalMin(unionPI) - phaseTotal;
-    const lineSegs = subtractSegments([{start:0,end:1440}], unionPI);
+    const interruptTotal = totalMin(unionPI) - totalMin(mergedPhase);
+    const lineSegs = subtractSegments([{start: 0, end: 1440}], unionPI);
     const lineTotal = totalMin(lineSegs);
-    const validationOk = (phaseTotal + interruptTotal + lineTotal) === 1440;
-    return { parsedPhase, mergedPhase, autoInterrupts, manualSegs: mergedManual, lineSegs, phaseTotal, interruptTotal, lineTotal, validationOk, error:'' };
+    const uniqueErrors = Array.from(new Set(errors));
+    const error = uniqueErrors[0] || '';
+    const validationOk = !error && phaseIntervals.length > 0 && (phaseTotal + interruptTotal + lineTotal === 1440);
+    return { parsedPhase, mergedPhase, autoInterrupts, manualSegs: mergedManual, lineSegs, phaseTotal, interruptTotal, lineTotal, validationOk, error, invalidRows };
   }
 
   function buildScheduleText() {
     const s = computeScheduleState();
     const out = ['3-PHASE & LINE SCHEDULE REPORT', '================================', '', '3-PHASE OPERATING SCHEDULE'];
     (s.parsedPhase || []).forEach((p, i) => {
-      let d = p.endMin - p.startMin; if (d < 0) d += 1440;
-      out.push(`${i + 1}. ${fmtHM(p.startMin)} - ${fmtHM(p.endMin)} = ${fmtDur(d)}`);
+      const d = calculateIntervalDuration(p.startMin, p.endMin) || 0;
+      out.push(`${i + 1}. ${fmtHM(p.startMin)} - ${fmtHM(p.endMin)} = ${formatDuration(d)}`);
     });
     out.push(`Total 3-Phase Operating Time: ${fmtDur(s.phaseTotal || 0)}`, '', 'INTERRUPTIONS');
     const ints = (s.autoInterrupts || []).map(a => `${fmtHM(a.start)} - ${fmtHM(a.end)} = ${fmtDur(a.end-a.start)} (auto)`)
@@ -1093,6 +1258,7 @@
     out.push(`Total Line Schedule: ${fmtDur(s.lineTotal || 0)}`, '', '24-HOUR VERIFICATION');
     out.push(`${fmtDur(s.phaseTotal||0)} + ${fmtDur(s.interruptTotal||0)} + ${fmtDur(s.lineTotal||0)} = ${fmtDur((s.phaseTotal||0)+(s.interruptTotal||0)+(s.lineTotal||0))}`);
     out.push(s.validationOk ? 'Status: PASS (exactly 24:00)' : 'Status: FAIL (does not equal 24:00)');
+    if (s.error) out.push(`Note: ${s.error}`);
     return out.join('\n');
   }
 
@@ -1123,14 +1289,14 @@
     });
     if ($('btnCopySchedule')) $('btnCopySchedule').addEventListener('click', () => {
       const state = computeScheduleState();
-      if (state.error) { showToast(state.error, 'error'); setInlineError($('errorSchedule'), state.error); }
+      setInlineError($('errorSchedule'), state.error || '');
       return handleCopy(buildScheduleText(), 'Schedule results copied');
     });
     if ($('btnDownloadSchedule')) $('btnDownloadSchedule').addEventListener('click', () => {
       const s = computeScheduleState();
-      if (s.error) { showToast(s.error, 'error'); setInlineError($('errorSchedule'), s.error); }
+      setInlineError($('errorSchedule'), s.error || '');
       const rows = [['Section','Start','End','Duration','Notes']];
-      (s.parsedPhase || []).forEach((p) => { let d=p.endMin-p.startMin; if(d<0)d+=1440; rows.push(['3-Phase Operating', fmtHM(p.startMin), fmtHM(p.endMin), fmtDur(d), p.crossed?'Crosses midnight':'']); });
+      (s.parsedPhase || []).forEach((p) => { const d=calculateIntervalDuration(p.startMin, p.endMin) || 0; rows.push(['3-Phase Operating', fmtHM(p.startMin), fmtHM(p.endMin), formatDuration(d), p.crossed?'Crosses midnight':'']); });
       (s.autoInterrupts || []).forEach((a) => rows.push(['Interruption (Auto)', fmtHM(a.start), fmtHM(a.end), fmtDur(a.end-a.start), 'Auto-detected gap']));
       (s.manualSegs || []).forEach((m) => rows.push(['Interruption (Manual)', fmtHM(m.start), fmtHM(m.end), fmtDur(m.end-m.start), 'Manual']));
       (s.lineSegs || []).forEach((l) => rows.push(['Line Schedule', fmtHM(l.start), fmtHM(l.end), fmtDur(l.end-l.start), '']));
@@ -1166,6 +1332,12 @@
   $('diffOvernight').checked = false;
   calculateDifference(false);
   setInlineError($('errorDiff'), '');
+
+  window.formatTimeInput = formatTimeInput;
+  window.parseTimeToMinutes = parseTimeToMinutes;
+  window.calculateIntervalDuration = calculateIntervalDuration;
+  window.calculateTotalOperatingTime = calculateTotalOperatingTime;
+  window.formatDuration = formatDuration;
 
   renderPhaseRows();
   wireScheduleEvents();

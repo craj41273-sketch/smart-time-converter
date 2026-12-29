@@ -28,7 +28,9 @@ The app switches between six `<section>` screens in JavaScript (no page reloads,
    - `Calculate Difference` primary button (plus instant live recalculation in the browser as you type), `Copy Result`, and `Reset`
    - Friendly inline validation for empty inputs, out-of-range hours/minutes, invalid formats, and any `AM`/`PM` entry
 5. **3-Phase & Line Schedule Calculator** (dedicated module, 24-hour `HH:MM` only — no AM/PM)
-   - **A. 3-Phase Operating Schedule**: add, remove, and edit intervals (`Start`, `End`, auto-calculated `Duration`) plus `+ Add interval` and `Calculate Schedule`; live total operating duration
+   - **A. 3-Phase Operating Schedule**: add, remove, and edit intervals (`Start`, `End`, auto-calculated `Duration`) plus `+ Add interval` and `Calculate Schedule`
+   - **Mobile numeric keypad auto-format**: `inputmode="numeric"` fields insert the colon automatically (`0830` → `08:30`, `2400` → `24:00`) with usable cursor/backspace handling and normalize to `HH:MM` on blur (no AM/PM)
+   - **Instant durations & totals**: per-row duration and `Total 3-Phase Operating Time` recalculate immediately in integer minutes on start/end edit, add, or remove (no Calculate click required), and never fall back to `--:--` while other valid intervals exist. Computed via reusable helpers `formatTimeInput()`, `parseTimeToMinutes()`, `calculateIntervalDuration()`, `calculateTotalOperatingTime()`, and `formatDuration()`
    - **B. Interruption Calculator**: auto-detects short gaps (up to 60 minutes) between consecutive operating intervals as interruptions, plus manual interruption add/remove; avoids double-counting (union of intervals)
    - **C. Line Schedule Calculator**: remaining 24-hour intervals not in 3-phase operation or interruptions (long off-shift gaps and day-edge periods belong to Line Schedule). Treats `24:00` as end of day and rejects `24:00` as a start time
    - **Three dashboard cards**: `3-Phase Operating Time` (`07:00`), `Total Interruptions` (`00:05`), `Line Schedule` (`16:55`), plus a 24-hour verification banner (`07:00 + 00:05 + 16:55 = 24:00`)
@@ -61,9 +63,9 @@ All asset paths are **relative** (no leading `/`), so the app works from any sub
 
 ```text
 .
-├── index.html              # All 5 screens, fixed bottom nav, settings modal
+├── index.html              # All 6 screens, fixed bottom nav, settings modal
 ├── style.css               # Layout, components, dark theme, responsive & safe-area rules
-├── script.js               # Screen router, converters, difference logic, table, theme, settings
+├── script.js               # Screen router, converters, difference logic, 3-phase schedule, table, theme, settings
 ├── manifest.webmanifest    # Web app manifest (PWA metadata + icons)
 ├── logo.png                # Full official lockup (used in Settings brand card on navy)
 ├── logo-icon.png           # Clock + conversion arrows emblem (Home hero)
